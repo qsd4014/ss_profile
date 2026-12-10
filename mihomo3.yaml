@@ -39,7 +39,7 @@ socks-port: 7891
 mixed-port: 7892
 redir-port: 7893
 tproxy-port: 7894
-ipv6: true
+ipv6: false
 allow-lan: true
 unified-delay: true
 tcp-concurrent: true
@@ -75,6 +75,7 @@ profile:
 
 sniffer:
   enable: true
+  override-destination: true
   sniff:
     HTTP:
       ports:
@@ -104,32 +105,73 @@ tun:
   auto-route: true
   auto-redirect: true
   auto-detect-interface: true
+  # OpenWrt/OpenClash 旁路由环境建议保持 false；若在 PC/手机客户端单独使用建议改为 true 防绕过
   strict-route: false
 
 dns:
   enable: true
-  ipv6: true
-  prefer-h3: true
+  ipv6: false # 关闭 IPv6 DNS 解析，对 AAAA 直接返回空，防 IPv6 泄漏且减少双栈延迟
+  prefer-h3: false # 关闭 H3 避免与 respect-rules 冲突及 UDP 握手超时拖慢解析
   listen: 0.0.0.0:1053
-  respect-rules: false
+  respect-rules: true # 让 DNS 查询遵守路由规则，确保海外 DNS 强制走代理隧道
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  fake-ip-filter-mode: blacklist
+  fake-ip-filter-mode: rule # 规则模式：精准优先拦截海外域名走 Fake-IP，国内/局域网走真实 IP 提速
   fake-ip-filter:
-    - "+.stun.*.*"
-    - "+.stun.*.*.*"
-    - "+.stuns.*.*"
-    - "+.stuns.*.*.*"
-    - "+.wns.windows.com"
-    - "+.msftncsi.com"
-    - "+.msftconnecttest.com"
-    - "rule-set:private_domain,cn_domain"
-  nameserver:
-    - https://223.5.5.5/dns-query
-    - https://120.53.53.53/dns-query
+    # 1. 本地、内网、系统检测与自定义直连必须返回真实 IP
+    - RULE-SET,private_domain,real-ip
+    - RULE-SET,custom_direct,real-ip
+    - RULE-SET,emby_direct,real-ip
+    - DOMAIN-SUFFIX,tailscale.com,real-ip
+    - DOMAIN-SUFFIX,ts.net,real-ip
+    - DOMAIN-SUFFIX,wns.windows.com,real-ip
+    - DOMAIN-SUFFIX,msftncsi.com,real-ip
+    - DOMAIN-SUFFIX,msftconnecttest.com,real-ip
+    - DOMAIN-REGEX,^(time|ntp)\.,real-ip
+    - DOMAIN-SUFFIX,ntp.org,real-ip
+    # 2. 海外核心服务强制 Fake-IP（排在 cn_domain 之前，防止 google-cn 等共用域名泄漏给国内 DNS）
+    - RULE-SET,ads_domain,fake-ip
+    - RULE-SET,google_domain,fake-ip
+    - RULE-SET,youtube_domain,fake-ip
+    - RULE-SET,ai_chat_domain,fake-ip
+    - RULE-SET,github_domain,fake-ip
+    - RULE-SET,telegram_domain,fake-ip
+    - RULE-SET,facebook_domain,fake-ip
+    - RULE-SET,twitter_domain,fake-ip
+    - RULE-SET,tiktok_domain,fake-ip
+    - RULE-SET,netflix_domain,fake-ip
+    - RULE-SET,disney_domain,fake-ip
+    # 3. 明确国内直连返回真实 IP，直连秒开且避免国内 App/网银兼容问题
+    - RULE-SET,taobao_domain,real-ip
+    - RULE-SET,jd_domain,real-ip
+    - RULE-SET,pinduoduo_domain,real-ip
+    - RULE-SET,games_cn,real-ip
+    - RULE-SET,game_download,real-ip
+    - RULE-SET,cn_domain,real-ip
+    # 4. 其余所有域名（含 Google STUN 及未知海外站）一律 Fake-IP，零本地 DNS 泄漏
+    - MATCH,fake-ip
+  # 引导 DNS（纯 IP，防死锁）
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  # 节点域名专用 DNS（纯 IP DoH，直连最快且永不死锁）
   proxy-server-nameserver:
     - https://223.5.5.5/dns-query
     - https://120.53.53.53/dns-query
+  # 直连出口专用 DNS（确保 DIRECT 流量走国内极速 DNS，不绕海外）
+  direct-nameserver:
+    - https://223.5.5.5/dns-query
+    - https://120.53.53.53/dns-query
+  direct-nameserver-follow-policy: false
+  # 默认海外加密 DNS（受 respect-rules 控制走代理隧道，并屏蔽 Type 65 HTTPS 记录防泄漏）
+  nameserver:
+    - https://8.8.8.8/dns-query#disable-qtype-65=true
+    - https://1.1.1.1/dns-query#disable-qtype-65=true
+  # 国内/直连域名强制走国内高速 DoH（223.5.5.5/120.53.53.53 命中 alibaba_ip/tencent_ip 直连）
+  nameserver-policy:
+    "rule-set:private_domain,cn_domain,custom_direct,emby_direct,taobao_domain,jd_domain,pinduoduo_domain,games_cn,game_download":
+      - https://223.5.5.5/dns-query
+      - https://120.53.53.53/dns-query
 
 # --- 模板定义 ---
 proxy-templates: &proxy-templates
@@ -340,8 +382,9 @@ proxy-groups:
   - name: "🌐 Google"
     type: select
     proxies:
-      - 🇺🇸 美国自动
+      - 🏠️ 家宽ISP
       - 🇺🇸 美国
+      - 🇺🇸 美国自动
       - 🔰 低倍率优选
       - 🧩 Snippets
       - ♻️ 自动选择
@@ -478,6 +521,8 @@ rules:
   # 2. 基础保护与广告
   - RULE-SET,private_domain,DIRECT
   - RULE-SET,private_ip,DIRECT,no-resolve
+  - DST-PORT,853,REJECT # 拦截 DoT，防止设备绕过 Mihomo DNS 造成泄漏
+  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT # 屏蔽 QUIC，提速并防止不支持 UDP 的节点卡顿/异常
   - RULE-SET,ads_domain,🛑 广告拦截
 
   # 3. 明确的国内直连
@@ -502,7 +547,7 @@ rules:
   - RULE-SET,bilibili_domain,🎥 bilibili
   - RULE-SET,disney_domain,📹 Disney+
   - RULE-SET,netflix_domain,📺 Netflix
-  - RULE-SET,netflix_ip,📺 Netflix,no-resolve,no-resolve
+  - RULE-SET,netflix_ip,📺 Netflix,no-resolve
   - RULE-SET,appletv_domain,🍎 AppleTV
   - RULE-SET,youtube_domain,▶️ YouTube
   - RULE-SET,google_domain,🌐 Google
