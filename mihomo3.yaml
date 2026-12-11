@@ -59,7 +59,6 @@ geox-url:
 external-controller: 127.0.0.1:9095
 
 find-process-mode: "off"
-global-client-fingerprint: firefox
 keep-alive-idle: 60
 keep-alive-interval: 30
 
@@ -115,12 +114,15 @@ dns:
     # 黑名单命中的本地、内网和直连域名返回真实 IP，其余域名使用 Fake-IP
     - "*.lan"
     - "*.local"
-    - "rule-set:private_domain,custom_direct,emby_direct,taobao_domain,jd_domain,pinduoduo_domain,games_cn,game_download,cn_domain"
+    - "*.localdomain"
+    - "*.home.arpa"
+    - "rule-set:private_domain,custom_direct,emby_direct,alibaba_domain,tencent_domain,jd_domain,pinduoduo_domain,games_cn,game_download,cn_domain"
     - "+.tailscale.com"
     - "+.ts.net"
     - "+.wns.windows.com"
     - "+.msftncsi.com"
     - "+.msftconnecttest.com"
+    - "captive.apple.com"
     - "time.*"
     - "ntp.*"
     - "+.ntp.org"
@@ -141,9 +143,12 @@ dns:
   nameserver:
     - https://8.8.8.8/dns-query#disable-qtype-65=true
     - https://1.1.1.1/dns-query#disable-qtype-65=true
-  # 国内/直连域名强制走国内高速 DoH（223.5.5.5/120.53.53.53 命中 alibaba_ip/tencent_ip 直连）
+  # 国内/直连与系统基础域名强制走国内高速 DoH（223.5.5.5/120.53.53.53 由顶部 IP-CIDR 规则直接放行直连）
   nameserver-policy:
-    "rule-set:private_domain,cn_domain,custom_direct,emby_direct,taobao_domain,jd_domain,pinduoduo_domain,games_cn,game_download":
+    "rule-set:private_domain,cn_domain,custom_direct,emby_direct,alibaba_domain,tencent_domain,jd_domain,pinduoduo_domain,games_cn,game_download":
+      - https://223.5.5.5/dns-query
+      - https://120.53.53.53/dns-query
+    "+.tailscale.com,+.ts.net,+.wns.windows.com,+.msftncsi.com,+.msftconnecttest.com,captive.apple.com,time.*,ntp.*,+.ntp.org":
       - https://223.5.5.5/dns-query
       - https://120.53.53.53/dns-query
 
@@ -495,16 +500,22 @@ rules:
   # 2. 基础保护与广告
   - RULE-SET,private_domain,DIRECT
   - RULE-SET,private_ip,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,tailscale.com,DIRECT
+  - DOMAIN-SUFFIX,ts.net,DIRECT
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - IP-CIDR,119.29.29.29/32,DIRECT,no-resolve
+  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
   - DST-PORT,853,REJECT # 拦截 DoT，防止设备绕过 Mihomo DNS 造成泄漏
   - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT # 屏蔽 QUIC，提速并防止不支持 UDP 的节点卡顿/异常
   - RULE-SET,ads_domain,🛑 广告拦截
 
   # 3. 明确的国内直连
-  - RULE-SET,taobao_domain,DIRECT
+  - RULE-SET,alibaba_domain,DIRECT
+  - RULE-SET,tencent_domain,DIRECT
   - RULE-SET,jd_domain,DIRECT
   - RULE-SET,pinduoduo_domain,DIRECT
-  - RULE-SET,alibaba_ip,DIRECT,no-resolve
-  - RULE-SET,tencent_ip,DIRECT,no-resolve
   - RULE-SET,games_cn,DIRECT
 
   # 4. 专用应用策略
@@ -537,9 +548,6 @@ rules:
   - RULE-SET,blizzard_domain,🎮 游戏平台
   - RULE-SET,ea_domain,🎮 游戏平台
   - RULE-SET,nintendo_domain,🎮 游戏平台
-  - DOMAIN-SUFFIX,tailscale.com,DIRECT
-  - DOMAIN-SUFFIX,ts.net,DIRECT
-  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
   
   # 6. 宽泛的中国域名/IP规则
   - RULE-SET,cn_domain,DIRECT
@@ -569,19 +577,19 @@ rule-providers:
   # --- 基础规则 ---
   private_ip:
     <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/private.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/private.mrs"
   private_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/private.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/private.mrs"
   cn_ip:
     <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/cn.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.mrs"
   cn_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs"
   ads_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-ads-all.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ads-all.mrs"
 
   # --- 自定义 Emby ---
   emby_direct:
@@ -598,61 +606,61 @@ rule-providers:
   ai_chat_domain:
     <<: *domain
     # 包含 OpenAI, Claude, Gemini, Perplexity, Copilot 等
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-ai-chat-!cn.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ai-chat-!cn.mrs"
 
   # --- 社交 (新增) ---
   tiktok_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/tiktok.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/tiktok.mrs"
   twitter_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/twitter.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/twitter.mrs"
   facebook_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/facebook.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/facebook.mrs"
   facebook_ip:
     <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/facebook.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/facebook.mrs"
   telegram_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/telegram.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/telegram.mrs"
   telegram_ip:
     <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/telegram.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/telegram.mrs"
 
   # --- 媒体 (新增/保留) ---
   bilibili_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/bilibili.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/bilibili.mrs"
   youtube_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/youtube.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/youtube.mrs"
   netflix_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/netflix.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/netflix.mrs"
   netflix_ip:
     <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/netflix.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/netflix.mrs"
   disney_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/disney.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/disney.mrs"
 
   # --- 其他工具 ---
   github_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/github.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/github.mrs"
   bing_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/bing.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/bing.mrs"
   microsoft_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/microsoft.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/microsoft.mrs"
   google_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/google.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/google.mrs"
   google_ip:
     <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/google.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/google.mrs"
   appletv_domain:
     <<: *list-rule
     url: "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/AppleTV/AppleTV.yaml"
@@ -660,43 +668,40 @@ rule-providers:
     format: yaml
   apple_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/apple.mrs"
-  # --- 新增：国内电商平台 ---
-  taobao_domain:
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/apple.mrs"
+  # --- 国内高频直连平台（阿里含淘宝/天猫/支付宝，腾讯含微信/QQ）---
+  alibaba_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/taobao.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/alibaba.mrs"
+  tencent_domain:
+    <<: *domain
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/tencent.mrs"
   jd_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/jd.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/jd.mrs"
   pinduoduo_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/pinduoduo.mrs"
-  alibaba_ip:
-    <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/alibaba.mrs"
-  tencent_ip:
-    <<: *ip
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/tencent.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/pinduoduo.mrs"
   # 1. 国内游戏/下载 (包含 Steam Download CN, Blizzard CN 等)
   games_cn:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-games@cn.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-games@cn.mrs"
   game_download:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/category-game-platforms-download.mrs"
-# 2. 国际游戏平台 (包含 商店、社区、国际服)
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-game-platforms-download.mrs"
+  # 2. 国际游戏平台 (包含 商店、社区、国际服)
   steam_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/steam.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/steam.mrs"
   epic_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/epicgames.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/epicgames.mrs"
   blizzard_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/blizzard.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/blizzard.mrs"
   ea_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/ea.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/ea.mrs"
   nintendo_domain:
     <<: *domain
-    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nintendo.mrs"
+    url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/nintendo.mrs"
