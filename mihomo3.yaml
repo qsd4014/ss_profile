@@ -1,3 +1,4 @@
+# 以 Windows / FlClash 本机使用为默认目标。OpenClash 旁路由应按其代理模式覆写 TUN 与 DNS 监听设置。
 provider-template: &provider-template
   type: http
   proxy: DIRECT
@@ -40,7 +41,7 @@ mixed-port: 7892
 redir-port: 7893
 tproxy-port: 7894
 ipv6: false
-allow-lan: true
+allow-lan: false # Windows 本机优先，不向局域网开放代理端口
 unified-delay: true
 tcp-concurrent: true
 log-level: info
@@ -55,14 +56,7 @@ geox-url:
   mmdb: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"
   asn: "https://github.com/xishang0128/geoip/releases/download/latest/GeoLite2-ASN.mmdb"
 
-external-controller: 0.0.0.0:9095
-secret: "random-secret"
-external-ui: "/etc/openclash/run/ui"
-external-ui-url: "https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip"
-external-controller-cors:
-  allow-private-network: true
-  allow-origins:
-    - "*"
+external-controller: 127.0.0.1:9095
 
 find-process-mode: "off"
 global-client-fingerprint: firefox
@@ -98,58 +92,38 @@ sniffer:
 tun:
   enable: true
   stack: mixed
-  mtu: 9000
+  mtu: 1500
   dns-hijack:
     - any:53
     - tcp://any:53
   auto-route: true
   auto-redirect: true
   auto-detect-interface: true
-  # OpenWrt/OpenClash 旁路由环境建议保持 false；若在 PC/手机客户端单独使用建议改为 true 防绕过
-  strict-route: false
+  # Windows 本机使用时启用严格路由，减少 TUN 流量绕行
+  strict-route: true
 
 dns:
   enable: true
   ipv6: false # 关闭 IPv6 DNS 解析，对 AAAA 直接返回空，防 IPv6 泄漏且减少双栈延迟
   prefer-h3: false # 关闭 H3 避免与 respect-rules 冲突及 UDP 握手超时拖慢解析
-  listen: 0.0.0.0:1053
+  listen: 127.0.0.1:1053 # OpenClash 旁路由需覆写为 LAN 可达地址，并匹配其 DNS 端口
   respect-rules: true # 让 DNS 查询遵守路由规则，确保海外 DNS 强制走代理隧道
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  fake-ip-filter-mode: rule # 规则模式：精准优先拦截海外域名走 Fake-IP，国内/局域网走真实 IP 提速
+  fake-ip-filter-mode: blacklist # FlClash 注入的裸域名过滤项（如 *.lan）在此模式下有效
   fake-ip-filter:
-    # 1. 本地、内网、系统检测与自定义直连必须返回真实 IP
-    - RULE-SET,private_domain,real-ip
-    - RULE-SET,custom_direct,real-ip
-    - RULE-SET,emby_direct,real-ip
-    - DOMAIN-SUFFIX,tailscale.com,real-ip
-    - DOMAIN-SUFFIX,ts.net,real-ip
-    - DOMAIN-SUFFIX,wns.windows.com,real-ip
-    - DOMAIN-SUFFIX,msftncsi.com,real-ip
-    - DOMAIN-SUFFIX,msftconnecttest.com,real-ip
-    - DOMAIN-REGEX,^(time|ntp)\.,real-ip
-    - DOMAIN-SUFFIX,ntp.org,real-ip
-    # 2. 海外核心服务强制 Fake-IP（排在 cn_domain 之前，防止 google-cn 等共用域名泄漏给国内 DNS）
-    - RULE-SET,ads_domain,fake-ip
-    - RULE-SET,google_domain,fake-ip
-    - RULE-SET,youtube_domain,fake-ip
-    - RULE-SET,ai_chat_domain,fake-ip
-    - RULE-SET,github_domain,fake-ip
-    - RULE-SET,telegram_domain,fake-ip
-    - RULE-SET,facebook_domain,fake-ip
-    - RULE-SET,twitter_domain,fake-ip
-    - RULE-SET,tiktok_domain,fake-ip
-    - RULE-SET,netflix_domain,fake-ip
-    - RULE-SET,disney_domain,fake-ip
-    # 3. 明确国内直连返回真实 IP，直连秒开且避免国内 App/网银兼容问题
-    - RULE-SET,taobao_domain,real-ip
-    - RULE-SET,jd_domain,real-ip
-    - RULE-SET,pinduoduo_domain,real-ip
-    - RULE-SET,games_cn,real-ip
-    - RULE-SET,game_download,real-ip
-    - RULE-SET,cn_domain,real-ip
-    # 4. 其余所有域名（含 Google STUN 及未知海外站）一律 Fake-IP，零本地 DNS 泄漏
-    - MATCH,fake-ip
+    # 黑名单命中的本地、内网和直连域名返回真实 IP，其余域名使用 Fake-IP
+    - "*.lan"
+    - "*.local"
+    - "rule-set:private_domain,custom_direct,emby_direct,taobao_domain,jd_domain,pinduoduo_domain,games_cn,game_download,cn_domain"
+    - "+.tailscale.com"
+    - "+.ts.net"
+    - "+.wns.windows.com"
+    - "+.msftncsi.com"
+    - "+.msftconnecttest.com"
+    - "time.*"
+    - "ntp.*"
+    - "+.ntp.org"
   # 引导 DNS（纯 IP，防死锁）
   default-nameserver:
     - 223.5.5.5
